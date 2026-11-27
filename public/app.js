@@ -1,6 +1,7 @@
 ﻿const $ = id => document.getElementById(id);
 const escapeText = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-let game, order = [], selected = null, dragIndex = null, busy = false;
+let game, order = [], selected = null, busy = false;
+let pointerDrag = null, dragFrame = 0, suppressClickUntil = 0;
 const storage = {get(key){try{return localStorage.getItem(key)}catch{return null}},set(key,value){try{localStorage.setItem(key,value)}catch{}}};
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 async function api(endpoint, data) {
@@ -13,15 +14,25 @@ function status(id, text, error = false) { $(id).textContent = text; $(id).class
 function save() { storage.set('spectrum-order-' + game.date, JSON.stringify(order)); }
 const label = id => game.items.find(item => item.id === id)?.label || id;
 function swap(a, b) {
-  if (a === b || busy || game.finished || (game.hints === 3 && ([a,b].includes(0) || [a,b].includes(7)))) return false;
+  if (a === b || busy || pointerDrag || game.finished || (game.hints === 3 && ([a,b].includes(0) || [a,b].includes(7)))) return false;
   [order[a], order[b]] = [order[b], order[a]]; save();
   $('announcement').textContent = `${label(order[b])} moved to position ${b + 1}. ${label(order[a])} moved to position ${a + 1}.`;
   render(); return true;
 }
-function focusCard(index) { $('board').children[index]?.focus({preventScroll:true}); }
+function focusCard(index) {
+  const card = $('board').children[index];
+  card?.focus({preventScroll:true});
+  const viewport = $('scale-viewport');
+  if (card && !pointerDrag) {
+    const cardRect=card.getBoundingClientRect(), viewRect=viewport.getBoundingClientRect();
+    if (cardRect.left<viewRect.left+8) viewport.scrollLeft-=viewRect.left-cardRect.left+16;
+    else if (cardRect.right>viewRect.right-8) viewport.scrollLeft+=cardRect.right-viewRect.right+16;
+  }
+}
 function render() {
   $('date').textContent = new Date(game.date + 'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).toUpperCase();
-  $('number').textContent = 'DAILY / ' + game.number;
+  $('number').textContent = 'DAILY #' + game.number;
+  $('hero-edition').textContent = 'DAILY #' + game.number;
   $('remaining').textContent = 5 - game.attempts.length;
   $('attempt-label').textContent = game.finished ? 'COMPLETE' : `GUESS ${game.attempts.length + 1} OF 5`;
   $('board').setAttribute('aria-busy', String(busy));
@@ -35,27 +46,25 @@ function render() {
     const card = $('board').children[i];
     const locked = game.hints === 3 && (i === 0 || i === 7);
     const lastFeedback = last && last.feedback[last.order.indexOf(id)];
-    card.type = 'button'; card.className = 'card' + (selected === i ? ' selected' : '') + (locked ? ' locked' : '') + (lastFeedback ? ' ' + lastFeedback : '') + (game.finished ? ' finished' : '');
-    card.draggable = !locked && !game.finished && !busy;
+    card.type = 'button'; card.className = 'card' + (selected === i ? ' selected' : '') + (locked ? ' locked' : '') + (lastFeedback ? ' ' + lastFeedback : '') + (game.finished ? ' finished' : '') + (pointerDrag?.started && pointerDrag.index === i ? ' drag-source' : '');
+    card.draggable = false;
     card.setAttribute('aria-label', `Position ${i + 1}, ${label(id)}${locked?', locked':''}${lastFeedback?', '+descriptions[lastFeedback]:''}`);
     card.setAttribute('aria-pressed', String(selected === i));
     card.innerHTML = `<span class="rank">${String(i + 1).padStart(2,'0')}</span><span class="name">${escapeText(label(id))}</span><span class="grip" aria-hidden="true">${locked?'⌑':'⠿'}</span>`;
     card.onclick = () => {
-      if (game.finished || locked || busy) return;
+      if (performance.now() < suppressClickUntil || pointerDrag?.started || game.finished || locked || busy) return;
       if (selected === null) { selected = i; render(); focusCard(i); }
       else { const from = selected; selected = null; swap(from, i); render(); focusCard(i); }
     };
     card.onkeydown = event => {
-      if (game.finished || locked || busy) return;
+      if (pointerDrag || game.finished || locked || busy) return;
       if (['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'].includes(event.key)) {
         event.preventDefault(); const target = i + (['ArrowUp','ArrowLeft'].includes(event.key) ? -1 : 1);
         if (target >= 0 && target < 8) { selected = null; if(swap(i, target)) focusCard(target); }
       } else if (event.key === 'Escape') { selected = null; render(); focusCard(i); }
     };
-    card.ondragstart = event => { dragIndex = i; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', id); };
-    card.ondragend = () => { dragIndex = null; };
-    card.ondragover = event => { if (!locked && !busy) event.preventDefault(); };
-    card.ondrop = event => { event.preventDefault(); if (dragIndex !== null && !locked) swap(dragIndex, i); dragIndex = null; };
+    card.onpointerdown = event => startPointerDrag(event, i);
+    card.ondragstart = event => event.preventDefault();
   });
   document.querySelectorAll('#attempt-dots i').forEach((dot,i) => dot.classList.toggle('used', i < game.attempts.length));
   $('attempt-dots').setAttribute('aria-label', `${5-game.attempts.length} guesses remaining`);
@@ -73,6 +82,98 @@ function render() {
     $('show-reveal').onclick = showReveal;
   }
 }
+
+function startPointerDrag(event, index) {
+  if (event.button !== 0 || pointerDrag || busy || game.finished || (game.hints === 3 && (index === 0 || index === 7))) return;
+  stopScrollAnimation();
+  const card = event.currentTarget, rect = card.getBoundingClientRect();
+  pointerDrag = { pointerId:event.pointerId, card, index, original:order.slice(), id:order[index], startX:event.clientX, startY:event.clientY, x:event.clientX, y:event.clientY, previousX:event.clientX, grabX:event.clientX-rect.left, grabY:event.clientY-rect.top, rect, started:false, ghost:null, frameTime:performance.now() };
+  card.setPointerCapture(event.pointerId);
+}
+function beginDrag() {
+  const drag=pointerDrag;
+  drag.started=true; selected=null;
+  drag.ghost=drag.card.cloneNode(true);
+  drag.ghost.className='card drag-ghost';
+  drag.ghost.removeAttribute('aria-pressed');
+  drag.ghost.setAttribute('aria-hidden','true');
+  drag.ghost.tabIndex=-1;
+  Object.assign(drag.ghost.style,{width:drag.rect.width+'px',height:drag.rect.height+'px',transformOrigin:`${drag.grabX}px ${drag.grabY}px`,transform:`translate3d(${drag.x-drag.grabX}px,${drag.y-drag.grabY}px,0) scale(1.035)`});
+  document.body.append(drag.ghost);
+  document.body.classList.add('is-dragging');
+  render();
+  $('announcement').textContent=`Picked up ${label(drag.id)}. Drag left or right to choose a position. Escape cancels.`;
+  dragFrame=requestAnimationFrame(moveDragFrame);
+}
+function dragTarget(drag) {
+  const rect=$('board').getBoundingClientRect(), viewport=$('scale-viewport').getBoundingClientRect();
+  if (drag.y<rect.top-65 || drag.y>rect.bottom+65 || drag.x<viewport.left-65 || drag.x>viewport.right+65) return null;
+  const gap=parseFloat(getComputedStyle($('board')).columnGap)||10;
+  const width=(rect.width-gap*7)/8;
+  const index=Math.round((drag.x-rect.left-width/2)/(width+gap));
+  return Math.max(game.hints===3?1:0,Math.min(game.hints===3?6:7,index));
+}
+function previewDrag(index) {
+  const drag=pointerDrag;
+  if (index===null || index===drag.index) return;
+  const previous=new Map(order.map((id,i)=>[id,$('board').children[i].getBoundingClientRect()]));
+  const [item]=order.splice(drag.index,1);order.splice(index,0,item);drag.index=index;
+  render();
+  if (!reducedMotion.matches) order.forEach((id,i)=>{
+    if(id===drag.id)return;
+    const card=$('board').children[i], from=previous.get(id), to=card.getBoundingClientRect();
+    card.getAnimations().forEach(animation=>animation.cancel());
+    card.animate([{transform:`translate3d(${from.left-to.left}px,${from.top-to.top}px,0)`},{transform:'translate3d(0,0,0)'}],{duration:230,easing:'cubic-bezier(.2,.8,.2,1)'});
+  });
+}
+function moveDragFrame(time) {
+  const drag=pointerDrag;
+  if(!drag?.started)return;
+  const dt=Math.min(32,time-drag.frameTime);drag.frameTime=time;
+  const viewport=$('scale-viewport'), rect=viewport.getBoundingClientRect();
+  if(drag.y>rect.top-50&&drag.y<rect.bottom+50){
+    const edge=58;
+    if(drag.x>rect.right-edge)viewport.scrollLeft+=Math.min(1,(drag.x-rect.right+edge)/edge)*dt*.6;
+    else if(drag.x<rect.left+edge)viewport.scrollLeft-=Math.min(1,(rect.left+edge-drag.x)/edge)*dt*.6;
+  }
+  const tilt=reducedMotion.matches?0:Math.max(-7,Math.min(7,(drag.x-drag.previousX)*.3));drag.previousX=drag.x;
+  drag.ghost.style.transform=`translate3d(${drag.x-drag.grabX}px,${drag.y-drag.grabY}px,0) rotate(${tilt}deg) scale(1.035)`;
+  previewDrag(dragTarget(drag));
+  dragFrame=requestAnimationFrame(moveDragFrame);
+}
+function finishPointerDrag(cancel=false) {
+  const drag=pointerDrag;if(!drag)return;
+  cancelAnimationFrame(dragFrame);
+  const started=drag.started;
+  if(started&&!cancel)previewDrag(dragTarget(drag));
+  if(started&&(cancel||dragTarget(drag)===null))order=drag.original;
+  const index=order.indexOf(drag.id);
+  pointerDrag=null;
+  if(drag.card.hasPointerCapture(drag.pointerId))drag.card.releasePointerCapture(drag.pointerId);
+  document.body.classList.remove('is-dragging');
+  if(!started)return;
+  suppressClickUntil=performance.now()+250;
+  save();render();
+  for(const card of $('board').children)card.getAnimations().forEach(animation=>animation.cancel());
+  $('announcement').textContent=cancel?'Move cancelled.':`${label(drag.id)} is now in position ${index+1}.`;
+  const destination=$('board').children[index], rect=destination.getBoundingClientRect();
+  if(reducedMotion.matches){drag.ghost.remove();focusCard(index);return;}
+  destination.classList.add('landing');
+  const animation=drag.ghost.animate([{transform:drag.ghost.style.transform},{transform:`translate3d(${rect.left}px,${rect.top}px,0) rotate(0deg) scale(1)`}],{duration:180,easing:'cubic-bezier(.2,.75,.2,1)',fill:'forwards'});
+  animation.finished.catch(()=>{}).finally(()=>{drag.ghost.remove();destination.classList.remove('landing')});
+  focusCard(index);
+}
+document.addEventListener('pointermove',event=>{
+  if(!pointerDrag||event.pointerId!==pointerDrag.pointerId)return;
+  pointerDrag.x=event.clientX;pointerDrag.y=event.clientY;
+  if(!pointerDrag.started&&Math.hypot(event.clientX-pointerDrag.startX,event.clientY-pointerDrag.startY)>6)beginDrag();
+  if(pointerDrag.started)event.preventDefault();
+},{passive:false});
+document.addEventListener('pointerup',event=>{if(pointerDrag?.pointerId===event.pointerId){pointerDrag.x=event.clientX;pointerDrag.y=event.clientY;finishPointerDrag()}});
+document.addEventListener('pointercancel',()=>finishPointerDrag(true));
+document.addEventListener('lostpointercapture',event=>{if(pointerDrag?.pointerId===event.pointerId)finishPointerDrag(true)});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&pointerDrag){event.preventDefault();finishPointerDrag(true)}});
+window.addEventListener('blur',()=>finishPointerDrag(true));
 function showReveal() {
   const reveal = game.reveal;
   $('reveal-title').textContent = game.won ? 'Beautifully ordered.' : 'Here’s how it fits.';
@@ -87,7 +188,7 @@ $('share-result').onclick = async () => {
   catch { status('share-status','Clipboard unavailable. Select and copy this result:'); const output=document.createElement('pre'); output.textContent=text; $('share-status').append(output); }
 };
 async function act(endpoint) {
-  if (busy || !game || game.finished) return;
+  if (busy || pointerDrag || !game || game.finished) return;
   const trigger = $(endpoint === 'hint' ? 'hint' : 'submit');
   busy = true; selected = null; render(); status('message','');
   try {
@@ -123,30 +224,70 @@ $('profile-form').onsubmit=async event=>{
   catch(error){status('profile-message',error.message,true)}finally{button.disabled=false}
 };
 
-// Each wheel gesture advances one section. Tall sections and tables keep native scrolling.
+// Wheel deltas accumulate continuously: no gesture lock, discarded input or hard page jumps.
 const pages=$('pages'), sections=[...pages.querySelectorAll('.page')];
-let activeIndex=0, wheelUntil=0, lastWheel=0;
-function goTo(index) { if(index<0||index>=sections.length)return;pages.scrollTo({top:sections[index].offsetTop-pages.offsetTop,behavior:reducedMotion.matches?'instant':'smooth'}); }
-function currentIndex() { let index=0; for(let i=0;i<sections.length;i++) if(sections[i].offsetTop-pages.offsetTop<=pages.scrollTop+4) index=i; return index; }
-function scrollableChild(target, delta) { for(let el=target;el&&el!==pages;el=el.parentElement) if(el.scrollHeight>el.clientHeight+2&&['auto','scroll'].includes(getComputedStyle(el).overflowY)&&((delta>0&&el.scrollTop+el.clientHeight<el.scrollHeight-2)||(delta<0&&el.scrollTop>2)))return true;return false; }
+const initialHash=location.hash;
+let activeIndex=0, targetScroll=pages.scrollTop, currentScroll=pages.scrollTop, scrollAnimation=0, visualFrame=0, previousFrame=0, scrollDamping=105, layout=[];
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+function updateLayout(){
+  const viewport=pages.getBoundingClientRect();
+  layout=sections.map(section=>({top:section.getBoundingClientRect().top-viewport.top+pages.scrollTop,height:section.offsetHeight}));
+  targetScroll=clamp(targetScroll,0,Math.max(0,pages.scrollHeight-pages.clientHeight));
+  queueVisuals();
+}
+function stopScrollAnimation(){cancelAnimationFrame(scrollAnimation);scrollAnimation=0;previousFrame=0;targetScroll=currentScroll=pages.scrollTop;}
+function animateScroll(time){
+  const dt=previousFrame?Math.min(40,time-previousFrame):16;previousFrame=time;
+  const difference=targetScroll-currentScroll;
+  if(Math.abs(difference)<.4){pages.scrollTop=targetScroll;scrollAnimation=0;previousFrame=0;paintScroll();return;}
+  currentScroll+=difference*(1-Math.exp(-dt/scrollDamping));pages.scrollTop=currentScroll;
+  paintScroll();scrollAnimation=requestAnimationFrame(animateScroll);
+}
+function scrollToTarget(value,damping=105){
+  targetScroll=clamp(value,0,Math.max(0,pages.scrollHeight-pages.clientHeight));scrollDamping=damping;
+  if(reducedMotion.matches){stopScrollAnimation();pages.scrollTop=value;targetScroll=pages.scrollTop;paintScroll();return;}
+  if(!scrollAnimation){currentScroll=pages.scrollTop;previousFrame=0;scrollAnimation=requestAnimationFrame(animateScroll);}
+}
+function goTo(index){if(index<0||index>=sections.length)return;updateLayout();scrollToTarget(layout[index].top,145);}
+function scrollableChild(target,delta){for(let el=target;el&&el!==pages;el=el.parentElement)if(el.scrollHeight>el.clientHeight+2&&['auto','scroll'].includes(getComputedStyle(el).overflowY)&&((delta>0&&el.scrollTop+el.clientHeight<el.scrollHeight-2)||(delta<0&&el.scrollTop>2)))return true;return false;}
 pages.addEventListener('wheel',event=>{
-  if(event.ctrlKey||event.shiftKey||Math.abs(event.deltaY)<4||document.querySelector('dialog[open]')||scrollableChild(event.target,event.deltaY))return;
-  const time=performance.now(), gap=time-lastWheel;lastWheel=time;
-  if(time<wheelUntil||(wheelUntil&&gap<180)){event.preventDefault();return;}
-  wheelUntil=0;
-  const index=currentIndex(), section=sections[index], top=section.offsetTop-pages.offsetTop, bottom=Math.max(top,top+section.offsetHeight-pages.clientHeight);
-  const down=event.deltaY>0;
-  if((down&&(pages.scrollTop>=bottom-4||bottom-top<100)&&index<sections.length-1)||(!down&&pages.scrollTop<=top+4&&index>0)){
-    event.preventDefault();wheelUntil=time+850;goTo(index+(down?1:-1));
-  } else if ((down&&pages.scrollTop<bottom&&pages.scrollTop+event.deltaY>bottom)||(!down&&pages.scrollTop>top&&pages.scrollTop+event.deltaY<top)) {
-    event.preventDefault();wheelUntil=time+650;pages.scrollTo({top:down?bottom:top,behavior:reducedMotion.matches?'instant':'smooth'});
-  }
+  if(event.ctrlKey||event.metaKey||event.shiftKey||Math.abs(event.deltaX)>Math.abs(event.deltaY)||document.querySelector('dialog[open]'))return;
+  if(pointerDrag?.started){event.preventDefault();return;}
+  if(scrollableChild(event.target,event.deltaY))return;
+  if(reducedMotion.matches)return;
+  event.preventDefault();
+  const multiplier=event.deltaMode===1?32:event.deltaMode===2?pages.clientHeight:1;
+  scrollToTarget((scrollAnimation?targetScroll:pages.scrollTop)+event.deltaY*multiplier*1.15);
 },{passive:false});
-function setActive(index){if(index===activeIndex&&sections[index].classList.contains('entered'))return;activeIndex=index;sections.forEach((section,i)=>section.classList.toggle('entered',i===index));for(const selector of ['.nav-link','.page-indicators a'])document.querySelectorAll(selector).forEach((link,i)=>{link.classList.toggle('active',i===index);if(i===index)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current')});if(index===2)loadLeaderboard();}
-let scrollFrame=0;pages.addEventListener('scroll',()=>{cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(()=>setActive(currentIndex()))},{passive:true});
+function setActive(index){
+  if(index===activeIndex&&sections[index].classList.contains('entered'))return;
+  activeIndex=index;sections.forEach((section,i)=>section.classList.toggle('entered',i===index));
+  for(const selector of ['.nav-link','.page-indicators a'])document.querySelectorAll(selector).forEach((link,i)=>{link.classList.toggle('active',i===index);if(i===index)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current')});
+  if(index===2)loadLeaderboard();
+}
+function paintScroll(){
+  if(!layout.length)return;
+  const position=pages.scrollTop,height=pages.clientHeight,max=Math.max(1,pages.scrollHeight-height);
+  let index=0;
+  layout.forEach((section,i)=>{if(section.top<=position+height*.32)index=i;});setActive(index);
+  const journey=reducedMotion.matches?0:clamp(position/max,0,1);
+  document.documentElement.style.setProperty('--journey',journey.toFixed(4));
+  sections.forEach((section,i)=>{
+    const arrival=reducedMotion.matches?0:clamp((layout[i].top-position)/height,0,1);
+    const exit=reducedMotion.matches?0:clamp((position-layout[i].top)/Math.max(height,layout[i].height),0,1);
+    section.style.setProperty('--arrival',arrival.toFixed(4));section.style.setProperty('--departure',exit.toFixed(4));
+  });
+}
+function queueVisuals(){if(!visualFrame)visualFrame=requestAnimationFrame(()=>{visualFrame=0;paintScroll()});}
+pages.addEventListener('scroll',()=>{if(!scrollAnimation)targetScroll=currentScroll=pages.scrollTop;queueVisuals()},{passive:true});
+pages.addEventListener('pointerdown',stopScrollAnimation,{passive:true});
+pages.addEventListener('touchstart',stopScrollAnimation,{passive:true});
+pages.addEventListener('keydown',event=>{if(['PageDown','PageUp','Home','End',' ','ArrowDown','ArrowUp'].includes(event.key))stopScrollAnimation()});
 document.addEventListener('click',event=>{const link=event.target.closest('a[href^="#"]');if(!link)return;const index=sections.findIndex(section=>'#'+section.id===link.getAttribute('href'));if(index>=0){event.preventDefault();goTo(index);history.replaceState(null,'','#'+sections[index].id);}});
-window.addEventListener('resize',()=>{wheelUntil=0});
-setActive(0);
+window.addEventListener('resize',()=>{stopScrollAnimation();updateLayout()});
+reducedMotion.addEventListener('change',()=>{stopScrollAnimation();paintScroll()});
+const sectionObserver=new ResizeObserver(updateLayout);sections.forEach(section=>sectionObserver.observe(section));
+updateLayout();setActive(0);
 (async()=>{
   try {
     game=await api('game');let saved;try{saved=JSON.parse(storage.get('spectrum-order-'+game.date))}catch{}
@@ -155,6 +296,6 @@ setActive(0);
     if(game.hints===3){const [low,high]=game.hintDetails.extremes;order=[low,...order.filter(id=>id!==low&&id!==high),high]}
     render();await loadLeaderboard();
   }catch(error){$('board').setAttribute('aria-busy','false');status('message','Unable to load today’s puzzle. '+error.message,true);$('board').innerHTML='<div class="loading-state">Please refresh to try again.</div>'}
-  const index=sections.findIndex(section=>'#'+section.id===location.hash);if(index>=0)goTo(index);
+  const index=sections.findIndex(section=>'#'+section.id===initialHash);if(index>=0)goTo(index);
 })();
 setInterval(()=>{if(activeIndex===2&&!document.hidden)loadLeaderboard()},30000);

@@ -36,7 +36,7 @@ test('admin routes require authentication; login and logout protect scheduled an
 
 test('malformed or repeated guesses do not consume attempts and answers stay hidden',async t=>{
  const f=await fixture(t), player=f.client();const initial=(await player('game')).body;
- assert.equal(initial.items.length,8);assert.equal(initial.reveal,undefined);assert.equal(initial.hintDetails.axis,undefined);assert.ok(initial.items.every(item=>Object.keys(item).sort().join(',')==='id,label'));
+ assert.equal(initial.items.length,8);assert.equal(initial.number,1);assert.equal(initial.reveal,undefined);assert.equal(initial.hintDetails.axis,undefined);assert.ok(initial.items.every(item=>Object.keys(item).sort().join(',')==='id,label'));
  assert.equal((await player('submit',submission(initial,[initial.items[0].id]))).status,400);
  assert.equal((await player('game',{})).status,405);
  assert.equal((await player('game')).body.attempts.length,0);
@@ -83,7 +83,7 @@ test('scheduled challenge becomes daily at midnight UTC, without resetting the o
  const original=(await player('game')).body;const custom={...examples[2],axis:'Custom scheduled scale'};
  assert.equal((await admin('admin/challenges',{date:'2026-11-28',...custom})).status,200);
  f.advance('2026-11-28T00:00:00Z');
- const next=(await player('game')).body;assert.equal(next.date,'2026-11-28');assert.equal(next.attempts.length,0);
+ const next=(await player('game')).body;assert.equal(next.date,'2026-11-28');assert.equal(next.number,2);assert.equal(next.attempts.length,0);
  assert.equal((await player('submit',submission(original,original.items.map(item=>item.id)))).status,409);
  const hint=(await player('hint',{date:next.date,expectedHints:0})).body;const hint2=(await player('hint',{date:next.date,expectedHints:hint.hints})).body;assert.equal(hint2.hintDetails.axis,'Custom scheduled scale');
  assert.equal((await admin('admin/challenges',{date:'2026-11-27',...custom})).status,400);

@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const examples = require('./puzzles');
+const FIRST_PUZZLE_DATE = '2026-11-27';
+const puzzleNumber = date => Math.max(1, Math.floor((Date.parse(date) - Date.parse(FIRST_PUZZLE_DATE)) / 86400000) + 1);
 
 function feedback(order, answer) {
   return order.map((id, i) => { const distance = Math.abs(answer.indexOf(id) - i); return distance === 0 ? 'exact' : distance === 1 ? 'near' : 'far'; });
@@ -34,6 +36,7 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
   fs.mkdirSync(dataDir, { recursive: true });
   const dbPath = path.join(dataDir, 'database.json');
   const db = fs.existsSync(dbPath) ? JSON.parse(fs.readFileSync(dbPath, 'utf8')) : { version: 1, players: {}, scheduled: {}, daily: {}, adminSessions: {} };
+  db.feedback ||= [];
   const persist = () => { fs.writeFileSync(dbPath + '.tmp', JSON.stringify(db), { mode: 0o600 }); fs.renameSync(dbPath + '.tmp', dbPath); };
   const today = () => now().toISOString().slice(0, 10);
   const puzzleFor = date => db.daily[date] || db.scheduled[date] || examples[Math.abs(Math.floor(Date.parse(date) / 86400000)) % examples.length];
@@ -49,7 +52,7 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
   }
   function publicState(date, game) {
     const puzzle = puzzleFor(date), answer = puzzle.items.map(item => item.id);
-    return { date, number: Math.floor(Date.parse(date) / 86400000), items: puzzle.items.map(({ id, label }) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)), attempts: game.attempts, hints: game.hints,
+    return { date, number: puzzleNumber(date), items: puzzle.items.map(({ id, label }) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)), attempts: game.attempts, hints: game.hints,
       hintDetails: game.hints ? { category: puzzle.category, ...(game.hints >= 2 ? { axis: puzzle.axis } : {}), ...(game.hints === 3 ? { extremes: [answer[0], answer[7]] } : {}) } : {},
       finished: game.finished, won: !!game.won, ...(game.finished ? { reveal: { axis: puzzle.axis, unit: puzzle.unit, items: puzzle.items, score: game.score } } : {}) };
   }
@@ -61,8 +64,8 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'");
     if (!url.pathname.startsWith('/api/')) {
-      const file = url.pathname === '/' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname.slice(1);
-      if (!['index.html', 'admin.html', 'style.css', 'app.js', 'admin.js', 'admin.css', 'favicon.svg'].includes(file)) return send(404, { error: 'Not found' });
+      const file = ['/', '/creators'].includes(url.pathname) ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname.slice(1);
+      if (!['index.html', 'admin.html', 'style.css', 'night.css', 'editorial.css', 'app.js', 'admin.js', 'admin.css', 'favicon.svg'].includes(file)) return send(404, { error: 'Not found' });
       const types = { '.css': 'text/css', '.js': 'application/javascript', '.html': 'text/html', '.svg': 'image/svg+xml' };
       res.writeHead(200, { 'Content-Type': types[path.extname(file)] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
       fs.createReadStream(path.join(__dirname, 'public', file)).pipe(res); return;
@@ -99,6 +102,15 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
         const session = cookies.spectrum_admin && db.adminSessions[hash(cookies.spectrum_admin)];
         if (!session || session <= now().getTime()) return send(401, { error: 'Please log in to continue.' });
         if (url.pathname === '/api/admin/logout' && req.method === 'POST') { delete db.adminSessions[hash(cookies.spectrum_admin)]; persist(); cookie('spectrum_admin', '', 0); return send(200, { ok: true }); }
+        if (url.pathname === '/api/admin/feedback' && req.method === 'GET') {
+          return send(200, { entries: db.feedback.slice().reverse(), unread: db.feedback.filter(item => item.status === 'new').length });
+        }
+        if (url.pathname === '/api/admin/feedback/status' && req.method === 'POST') {
+          if (!['new', 'read', 'resolved'].includes(data.status)) return send(400, { error: 'Choose a valid feedback status.' });
+          const entry = db.feedback.find(item => item.id === data.id);
+          if (!entry) return send(404, { error: 'Feedback not found.' });
+          entry.status = data.status; persist(); return send(200, { ok: true });
+        }
         if (url.pathname === '/api/admin/dashboard' && req.method === 'GET') {
           const date = url.searchParams.get('date') || today(); if (!validDate(date) || date > today()) return send(400, { error: 'Choose today or a past date.' });
           const rows = gamesFor(date), completed = rows.filter(row => row.game.finished), wins = completed.filter(row => row.game.won);
@@ -123,9 +135,17 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
         sid = crypto.randomUUID(); db.players[sid] = { name: 'Player ' + crypto.randomBytes(3).toString('hex').toUpperCase(), games: {} }; cookie('spectrum', sid, 31536000); persist();
       }
       const player = db.players[sid], date = today();
+      if (url.pathname === '/api/feedback' && req.method === 'POST') {
+        const name = typeof data.name === 'string' ? data.name.trim() : '';
+        const message = typeof data.message === 'string' ? data.message.trim() : '';
+        if (name.length > 40 || message.length < 10 || message.length > 2000 || !['idea', 'bug', 'challenge', 'other'].includes(data.topic)) return send(400, { error: 'Choose a topic and write 10–2,000 characters. Names can be up to 40 characters.' });
+        if (limited('feedback:' + req.socket.remoteAddress, 5, 60 * 60 * 1000)) return send(429, { error: 'Thanks for sharing your thoughts. Please wait an hour before sending more feedback.' });
+        db.feedback.push({ id: crypto.randomUUID(), name: name || 'Anonymous', topic: data.topic, message, date, createdAt: now().toISOString(), status: 'new' });
+        persist(); return send(201, { ok: true });
+      }
       if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
         const entries = gamesFor(date).filter(row => row.game.finished).sort((a, b) => b.game.score - a.game.score || Number(b.game.won) - Number(a.game.won) || a.game.completedAt.localeCompare(b.game.completedAt)).map(({ player: user, game }, index) => ({ rank: index + 1, name: user.name, score: game.score, attempts: game.attempts.length, hints: game.hints, won: game.won, you: user === player }));
-        return send(200, { date, total: entries.length, entries, playerName: player.name });
+        return send(200, { date, number: puzzleNumber(date), total: entries.length, entries, playerName: player.name });
       }
       if (url.pathname === '/api/profile' && req.method === 'POST') {
         if (typeof data.name !== 'string' || !/^[\p{L}\p{N} ._-]{2,24}$/u.test(data.name.trim())) return send(400, { error: 'Use 2–24 letters, numbers, spaces, dots, hyphens or underscores.' });
@@ -158,4 +178,4 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
   return { handler, db };
 }
 if (require.main === module) { const app = createApp(); http.createServer(app.handler).listen(process.env.PORT || 3000, () => console.log('The Spectrum is running at http://localhost:' + (process.env.PORT || 3000))); }
-module.exports = { createApp, feedback, score, validatePuzzle, validDate };
+module.exports = { createApp, feedback, score, validatePuzzle, validDate, puzzleNumber };

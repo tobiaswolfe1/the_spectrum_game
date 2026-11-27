@@ -12,9 +12,11 @@ Open http://localhost:3000. Run `node --test` to check the game rules, authentic
 
 ## Play
 
-The introduction, daily game and leaderboard form three connected sections. A mouse-wheel gesture moves between sections with a smooth transition; longer sections and the leaderboard table remain scrollable. Navigation links, keyboard controls and touch scrolling also work. Reduced-motion preferences disable smooth animation.
+The introduction, daily game and leaderboard form three connected sections in a high-contrast night theme. Wheel input blends into continuous scrolling while the artwork, background shapes and panels respond to your position. Navigation links, keyboard controls and touch scrolling also work. Reduced-motion preferences turn off decorative movement and scroll interpolation.
 
-Arrange the eight cards with drag-and-drop, tap two to swap them, or focus a card and use the arrow keys. Five accepted guesses end in a solve or a final reveal. The three sequential hints reveal the category, name the scale, and lock the end cards.
+Arrange eight cards along a horizontal scale. Dragged cards follow your pointer while neighbouring cards shift into place; the board pans when you drag near its edges. Escape cancels a drag. You can also tap two cards to swap them, or focus a card and use the arrow keys. Narrow screens keep the same horizontal scale with sideways scrolling. Five accepted guesses end in a solve or a final reveal. The three sequential hints reveal the category, name the scale, and lock the end cards.
+
+27 November 2026 is Daily #1. The number increases by one at each UTC midnight; existing progress is retained.
 
 The score starts at 1,000, subtracts 20 per position of error on the final guess, 100 per additional guess, and 75 per hint, with a floor of zero. Every completed daily game appears once on that day's leaderboard, including unsolved completions. Players can choose a public nickname. Equal scores favour a solve and then the earlier completion. This version identifies guests by their browser cookie; it does not create player accounts.
 
