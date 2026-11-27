@@ -254,13 +254,25 @@ const headerHeight=()=>document.querySelector('.site-header').offsetHeight;
 const stageHeight=()=>window.innerHeight-headerHeight()-document.querySelector('.site-footer').offsetHeight;
 const initialHash=location.hash || (location.pathname==='/creators'?'#creators':'');
 let activeIndex=0, targetScroll=scrollRoot.scrollTop, currentScroll=scrollRoot.scrollTop, scrollAnimation=0, visualFrame=0, previousFrame=0, scrollDamping=155, layout=[], motionLayout=[];
+let navigationSection=null, navigationPosition=scrollRoot.scrollTop;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+function releaseNavigationLayout(){
+  if(!navigationSection)return;
+  navigationSection.classList.remove('navigation-settled');navigationSection=null;
+  document.documentElement.classList.remove('navigation-settled');
+}
 function updateLayout(){
   const measure=section=>({top:section.getBoundingClientRect().top+scrollRoot.scrollTop-headerHeight(),height:section.offsetHeight});
   layout=sections.map(measure);motionLayout=motionScenes.map(measure);
   const naturalTop=element=>{let top=0;for(let node=element;node;node=node.offsetParent)top+=node.offsetTop;return top-headerHeight()};
   assemblyTargets.forEach(target=>{target.top=naturalTop(target.element)});gameFrame.dataset.naturalTop=naturalTop(gameFrame);
   rollingSurfaces.forEach(plane=>{plane.top=naturalTop(plane.surface);plane.height=plane.surface.offsetHeight;plane.width=plane.surface.offsetWidth});
+  if(navigationSection){
+    targetScroll=layout[sections.indexOf(navigationSection)].top;
+    if(!scrollAnimation){
+      scrollRoot.scrollTop=targetScroll;currentScroll=navigationPosition=scrollRoot.scrollTop;
+    }
+  }
   targetScroll=clamp(targetScroll,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));
   queueVisuals();
 }
@@ -268,21 +280,29 @@ function stopScrollAnimation(){cancelAnimationFrame(scrollAnimation);scrollAnima
 function animateScroll(time){
   const dt=previousFrame?Math.min(40,time-previousFrame):16;previousFrame=time;
   const difference=targetScroll-currentScroll;
-  if(Math.abs(difference)<.4){scrollRoot.scrollTop=targetScroll;scrollAnimation=0;previousFrame=0;paintScroll();return;}
+  if(Math.abs(difference)<.4){scrollRoot.scrollTop=targetScroll;navigationPosition=scrollRoot.scrollTop;scrollAnimation=0;previousFrame=0;paintScroll();return;}
   currentScroll+=difference*(1-Math.exp(-dt/scrollDamping));scrollRoot.scrollTop=currentScroll;
+  navigationPosition=scrollRoot.scrollTop;
   paintScroll();scrollAnimation=requestAnimationFrame(animateScroll);
 }
 function scrollToTarget(value,damping=155){
   targetScroll=clamp(value,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));scrollDamping=damping;
-  if(reducedMotion.matches){stopScrollAnimation();scrollRoot.scrollTop=value;targetScroll=scrollRoot.scrollTop;paintScroll();return;}
+  if(reducedMotion.matches){stopScrollAnimation();scrollRoot.scrollTop=targetScroll=currentScroll=clamp(value,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));navigationPosition=scrollRoot.scrollTop;paintScroll();return;}
   if(!scrollAnimation){currentScroll=scrollRoot.scrollTop;previousFrame=0;scrollAnimation=requestAnimationFrame(animateScroll);}
 }
-function goTo(index){if(index<0||index>=sections.length)return;updateLayout();scrollToTarget(layout[index].top,145);}
+function goTo(index){
+  if(index<0||index>=sections.length)return;
+  releaseNavigationLayout();updateLayout();navigationSection=sections[index];
+  navigationSection.classList.add('navigation-settled');document.documentElement.classList.add('navigation-settled');
+  navigationPosition=scrollRoot.scrollTop;
+  scrollToTarget(layout[index].top,145);paintScroll();
+}
 function scrollableChild(target,delta){for(let el=target;el&&el!==pages;el=el.parentElement)if(el.scrollHeight>el.clientHeight+2&&['auto','scroll'].includes(getComputedStyle(el).overflowY)&&((delta>0&&el.scrollTop+el.clientHeight<el.scrollHeight-2)||(delta<0&&el.scrollTop>2)))return true;return false;}
 document.addEventListener('wheel',event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||Math.abs(event.deltaX)>Math.abs(event.deltaY)||document.querySelector('dialog[open]'))return;
   if(pointerDrag?.started){event.preventDefault();return;}
   if(scrollableChild(event.target,event.deltaY))return;
+  if(event.deltaY&&navigationSection){stopScrollAnimation();releaseNavigationLayout();queueVisuals();}
   if(reducedMotion.matches)return;
   event.preventDefault();
   const multiplier=event.deltaMode===1?32:event.deltaMode===2?stageHeight():1;
@@ -304,29 +324,31 @@ function paintScroll(){
   document.documentElement.style.setProperty('--camera-bank',(reducedMotion.matches?0:Math.sin(journey*Math.PI*4)*2.5).toFixed(3)+'deg');
   assemblyTargets.forEach(({element,top})=>{
     // Focused forms keep their position while the rest of the page continues to assemble.
-    if(element.contains(document.activeElement)&&!reducedMotion.matches)return;
-    const assembly=reducedMotion.matches?1:clamp((height-(top-position))/(height*.42),0,1);
+    const settled=navigationSection?.contains(element);
+    if(element.contains(document.activeElement)&&!reducedMotion.matches&&!settled)return;
+    const assembly=reducedMotion.matches||settled?1:clamp((height-(top-position))/(height*.42),0,1);
     element.style.setProperty('--assemble',assembly.toFixed(4));
   });
   if(!pointerDrag){
-    const assembly=reducedMotion.matches?1:clamp((height-(Number(gameFrame.dataset.naturalTop)-position))/(height*.42),0,1);
+    const assembly=reducedMotion.matches||navigationSection?.contains(gameFrame)?1:clamp((height-(Number(gameFrame.dataset.naturalTop)-position))/(height*.42),0,1);
     gameFrame.style.setProperty('--board-assembly',assembly.toFixed(4));
   }
   motionScenes.forEach((section,i)=>{
     const geometry=motionLayout[i];
-    const arrival=reducedMotion.matches?0:clamp((geometry.top-position)/height,0,1);
-    const exit=reducedMotion.matches?0:clamp((position-geometry.top)/Math.max(height,geometry.height),0,1);
+    const still=reducedMotion.matches||section===navigationSection;
+    const arrival=still?0:clamp((geometry.top-position)/height,0,1);
+    const exit=still?0:clamp((position-geometry.top)/Math.max(height,geometry.height),0,1);
     section.style.setProperty('--arrival',arrival.toFixed(4));section.style.setProperty('--departure',exit.toFixed(4));
-    const scene=reducedMotion.matches?0:clamp((position-geometry.top)/Math.max(1,geometry.height-height),0,1);
+    const scene=still?0:clamp((position-geometry.top)/Math.max(1,geometry.height-height),0,1);
     section.style.setProperty('--scene',scene.toFixed(4));
-    const flow=reducedMotion.matches ? .5 : clamp((position-geometry.top+height)/(geometry.height+height),0,1);
+    const flow=still ? .5 : clamp((position-geometry.top+height)/(geometry.height+height),0,1);
     section.style.setProperty('--flow',flow.toFixed(4));
     const plane=rollingSurfaces[i],focused=document.activeElement;
     const holding=(pointerDrag&&plane.surface.contains(pointerDrag.card))||
       (focused?.matches('input,textarea,select,[contenteditable="true"],#board .card')&&plane.surface.contains(focused));
-    if(!holding||reducedMotion.matches){
+    if(!holding||still){
       const phase=plane.intro||plane.chapter?scene:flow;
-      const wave=reducedMotion.matches?0:Math.sin(phase*Math.PI*2);
+      const wave=still?0:Math.sin(phase*Math.PI*2);
       const direction=i%2?-1:1,amount=plane.chapter?8:plane.intro?5.5:plane.amount;
       const angle=Math.abs(wave*amount)*(window.innerWidth<=600 ? .7 : 1)*Math.PI/180;
       const fit=Math.min(plane.width/Math.max(1,plane.width*Math.cos(angle)+plane.height*Math.sin(angle)),plane.height/Math.max(1,plane.height*Math.cos(angle)+plane.width*Math.sin(angle)));
@@ -339,7 +361,7 @@ function paintScroll(){
       plane.surface.style.setProperty('--sheet-edge',Math.abs(wave).toFixed(4));
       plane.surface.style.setProperty('--sheet-pivot',plane.intro||plane.chapter?'50%':clamp(position-plane.top+height*.5,0,plane.height).toFixed(2)+'px');
     }
-    section.style.setProperty('--accent-turn',(reducedMotion.matches?0:Math.sin(flow*Math.PI*2)*9).toFixed(3)+'deg');
+    section.style.setProperty('--accent-turn',(still?0:Math.sin(flow*Math.PI*2)*9).toFixed(3)+'deg');
     section.querySelectorAll('[data-scroll-word]').forEach((word,index)=>{
       const reveal=reducedMotion.matches?1:clamp((scene-index*.1)*4.5,0,1);
       word.style.setProperty('--reveal',reveal.toFixed(4));
@@ -372,7 +394,14 @@ function paintScroll(){
   });
 }
 function queueVisuals(){if(!visualFrame)visualFrame=requestAnimationFrame(()=>{visualFrame=0;paintScroll()});}
-window.addEventListener('scroll',()=>{if(!scrollAnimation)targetScroll=currentScroll=scrollRoot.scrollTop;queueVisuals()},{passive:true});
+window.addEventListener('scroll',()=>{
+  if(!scrollAnimation){
+    // Native touch, keyboard and scrollbar movement also return to the animated journey.
+    if(navigationSection&&Math.abs(scrollRoot.scrollTop-navigationPosition)>2)releaseNavigationLayout();
+    targetScroll=currentScroll=scrollRoot.scrollTop;
+  }
+  queueVisuals();
+},{passive:true});
 document.addEventListener('pointerdown',stopScrollAnimation,{passive:true});
 document.addEventListener('touchstart',stopScrollAnimation,{passive:true});
 document.addEventListener('keydown',event=>{if(['PageDown','PageUp','Home','End',' ','ArrowDown','ArrowUp'].includes(event.key))stopScrollAnimation()});
