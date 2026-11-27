@@ -65,7 +65,7 @@ function createApp({ dataDir = path.join(__dirname, '.local'), now = () => new D
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'");
     if (!url.pathname.startsWith('/api/')) {
       const file = ['/', '/creators'].includes(url.pathname) ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname.slice(1);
-      if (!['index.html', 'admin.html', 'style.css', 'night.css', 'editorial.css', 'app.js', 'admin.js', 'admin.css', 'favicon.svg'].includes(file)) return send(404, { error: 'Not found' });
+      if (!['index.html', 'admin.html', 'style.css', 'night.css', 'editorial.css', 'theme.css', 'theme.js', 'app.js', 'admin.js', 'admin.css', 'favicon.svg'].includes(file)) return send(404, { error: 'Not found' });
       const types = { '.css': 'text/css', '.js': 'application/javascript', '.html': 'text/html', '.svg': 'image/svg+xml' };
       res.writeHead(200, { 'Content-Type': types[path.extname(file)] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
       fs.createReadStream(path.join(__dirname, 'public', file)).pipe(res); return;

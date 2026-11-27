@@ -12,7 +12,9 @@ Open http://localhost:3000. Run `node --test` to check the game rules, authentic
 
 ## Play
 
-The introduction, daily game, leaderboard and creator page form four connected sections in a high-contrast night theme. Wheel input blends into continuous scrolling while a pinned gallery, abstract sculptures and panels respond to your position. Navigation links, keyboard controls and touch scrolling also work. Reduced-motion preferences turn off decorative movement and scroll interpolation.
+The introduction, daily game, leaderboard and creator page form one continuous document in a high-contrast night theme. Wheel input blends into smooth scrolling across the whole public page. A pinned gallery, two sculptural chapter transitions, background contours, typography and panel details respond throughout the journey. Navigation links jump directly to each functional section; keyboard and touch scrolling also work. The puzzle board stays aligned while dragging. Reduced-motion preferences remove the decorative chapter transitions and turn off movement and scroll interpolation. The admin studio retains its own normal scrolling.
+
+The header centres the logo between the navigation groups. Use the **Dark mode** switch at the top to choose a high-contrast light or dark palette. The choice is remembered in this browser and applied before the page paints. Public panels and card details assemble as they enter view; focused forms keep their position. The studio retains its separate appearance.
 
 Arrange eight cards along a horizontal scale. Dragged cards follow your pointer while neighbouring cards shift into place; the board pans when you drag near its edges. Escape cancels a drag. You can also tap two cards to swap them, or focus a card and use the arrow keys. Narrow screens keep the same horizontal scale with sideways scrolling. Five accepted guesses end in a solve or a final reveal. The three sequential hints reveal the category, name the scale, and lock the end cards.
 

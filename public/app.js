@@ -227,6 +227,17 @@ $('profile-form').onsubmit=async event=>{
 // Wheel deltas accumulate continuously: no gesture lock, discarded input or hard page jumps.
 const pages=$('pages'), scrollRoot=document.scrollingElement, sections=[...pages.querySelectorAll('.page')];
 const motionScenes=[...pages.querySelectorAll('.page, .scroll-passage')];
+const assemblyTargets=[
+  ['.daily-page .section-heading',-65,50,-1],['.attempt-card',-75,65,-3],['.hint-card',70,85,2],
+  ['.guess-history',0,40,0],['.leaderboard-page .section-heading',60,55,1],['.leader-panel',-90,75,-2],
+  ['.profile-card',90,95,3],['.scoring-note',45,65,0],['.creator-heading',-55,65,-1],
+  ['.creator-profile',-75,70,-2],['.feedback-panel',70,90,2]
+].map(([selector,x,y,angle])=>{
+  const element=pages.querySelector(selector);element.dataset.assemble='';
+  element.style.setProperty('--scatter-x',x+'px');element.style.setProperty('--scatter-y',y+'px');element.style.setProperty('--scatter-angle',angle+'deg');
+  return {element,top:0};
+});
+const gameFrame=pages.querySelector('.game-board');
 const headerHeight=()=>document.querySelector('.site-header').offsetHeight;
 const stageHeight=()=>window.innerHeight-headerHeight()-document.querySelector('.site-footer').offsetHeight;
 const initialHash=location.hash || (location.pathname==='/creators'?'#creators':'');
@@ -235,6 +246,8 @@ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 function updateLayout(){
   const measure=section=>({top:section.getBoundingClientRect().top+scrollRoot.scrollTop-headerHeight(),height:section.offsetHeight});
   layout=sections.map(measure);motionLayout=motionScenes.map(measure);
+  const naturalTop=element=>{let top=0;for(let node=element;node;node=node.offsetParent)top+=node.offsetTop;return top-headerHeight()};
+  assemblyTargets.forEach(target=>{target.top=naturalTop(target.element)});gameFrame.dataset.naturalTop=naturalTop(gameFrame);
   targetScroll=clamp(targetScroll,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));
   queueVisuals();
 }
@@ -275,6 +288,16 @@ function paintScroll(){
   layout.forEach((section,i)=>{if(section.top<=position+height*.32)index=i;});setActive(index);
   const journey=reducedMotion.matches?0:clamp(position/max,0,1);
   document.documentElement.style.setProperty('--journey',journey.toFixed(4));
+  assemblyTargets.forEach(({element,top})=>{
+    // Focused forms keep their position while the rest of the page continues to assemble.
+    if(element.contains(document.activeElement)&&!reducedMotion.matches)return;
+    const assembly=reducedMotion.matches?1:clamp((height-(top-position))/(height*.42),0,1);
+    element.style.setProperty('--assemble',assembly.toFixed(4));
+  });
+  if(!pointerDrag){
+    const assembly=reducedMotion.matches?1:clamp((height-(Number(gameFrame.dataset.naturalTop)-position))/(height*.42),0,1);
+    gameFrame.style.setProperty('--board-assembly',assembly.toFixed(4));
+  }
   motionScenes.forEach((section,i)=>{
     const geometry=motionLayout[i];
     const arrival=reducedMotion.matches?0:clamp((geometry.top-position)/height,0,1);
@@ -282,7 +305,7 @@ function paintScroll(){
     section.style.setProperty('--arrival',arrival.toFixed(4));section.style.setProperty('--departure',exit.toFixed(4));
     const scene=reducedMotion.matches?0:clamp((position-geometry.top)/Math.max(1,geometry.height-height),0,1);
     section.style.setProperty('--scene',scene.toFixed(4));
-    const flow=reducedMotion.matches?.5:clamp((position-geometry.top+height)/(geometry.height+height),0,1);
+    const flow=reducedMotion.matches ? .5 : clamp((position-geometry.top+height)/(geometry.height+height),0,1);
     section.style.setProperty('--flow',flow.toFixed(4));
     section.querySelectorAll('[data-scroll-word]').forEach((word,index)=>{
       const reveal=reducedMotion.matches?1:clamp((scene-index*.1)*4.5,0,1);
