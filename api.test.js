@@ -121,3 +121,41 @@ test('a final-attempt solve is accepted and leaderboard scores cannot be supplie
  assert.equal(game.won,true);assert.equal(game.attempts.length,5);assert.equal(game.reveal.score,600);
  const entries=(await player('leaderboard')).body.entries;assert.equal(entries.length,1);assert.equal(entries[0].score,600);
 });
+
+
+test('feedback goes to a private durable inbox with authenticated status updates',async t=>{
+ const f=await fixture(t),player=f.client(),admin=f.client(),stranger=f.client();
+ const body={name:'Curious Fox',topic:'idea',message:'I would love a challenge about musical instruments.'};
+ assert.equal((await player('feedback',body)).status,201);
+ assert.equal((await stranger('admin/feedback')).status,401);
+ assert.equal((await stranger('admin/feedback/status',{id:f.db.feedback[0].id,status:'resolved'})).status,401);
+ await admin('admin/login',{email:'admin@example.test',password:'test-fixture-password'});
+ let inbox=(await admin('admin/feedback')).body;assert.equal(inbox.unread,1);assert.equal(inbox.entries[0].message,body.message);assert.equal(inbox.entries[0].status,'new');
+ const id=inbox.entries[0].id;
+ assert.equal((await admin('admin/feedback/status',{id,status:'read'})).status,200);
+ assert.equal((await admin('admin/feedback')).body.unread,0);
+ assert.equal((await admin('admin/feedback/status',{id,status:'resolved'})).status,200);
+ assert.equal((await admin('admin/feedback/status',{id,status:'deleted'})).status,400);
+ assert.equal((await admin('admin/feedback/status',{id:'missing',status:'read'})).status,404);
+ await f.restart();inbox=(await admin('admin/feedback')).body;assert.equal(inbox.entries.length,1);assert.equal(inbox.entries[0].status,'resolved');
+ const publicData=JSON.stringify((await player('leaderboard')).body)+JSON.stringify((await player('game')).body);
+ assert.equal(publicData.includes(body.message),false);
+});
+
+test('feedback validates content, accepts anonymous notes and throttles abuse',async t=>{
+ const f=await fixture(t),player=f.client();
+ for(const data of [{topic:'idea',message:'short'},{topic:'bad',message:'A long enough thought'},{name:'x'.repeat(41),topic:'idea',message:'A long enough thought'},{topic:'idea',message:'x'.repeat(2001)}])assert.equal((await player('feedback',data)).status,400);
+ assert.equal((await player('feedback',{topic:'bug',message:'The scale was difficult to see.'},{Origin:'https://another.example'})).status,403);
+ for(let i=0;i<5;i++)assert.equal((await player('feedback',{topic:'bug',message:'The scale was difficult to see.'})).status,201);
+ assert.equal(f.db.feedback[0].name,'Anonymous');assert.equal(f.db.feedback.length,5);
+ assert.equal((await player('feedback',{topic:'bug',message:'The scale was difficult to see.'})).status,429);
+ f.advance('2026-11-27T13:01:00Z');assert.equal((await player('feedback',{topic:'other',message:'Thank you for making this game.'})).status,201);
+});
+
+test('existing databases without feedback migrate without changing player progress',async t=>{
+ const f=await fixture(t),player=f.client();const before=(await player('game')).body;
+ delete f.db.feedback;await player('profile',{name:'Migration Fox'});await f.restart();
+ assert.deepEqual(f.db.feedback,[]);assert.equal((await player('game')).body.date,before.date);
+ assert.equal((await player('leaderboard')).body.playerName,'Migration Fox');
+ assert.equal((await player('feedback',{topic:'idea',message:'A new idea after a database upgrade.'})).status,201);
+});

@@ -12,7 +12,7 @@ Open http://localhost:3000. Run `node --test` to check the game rules, authentic
 
 ## Play
 
-The introduction, daily game and leaderboard form three connected sections in a high-contrast night theme. Wheel input blends into continuous scrolling while the artwork, background shapes and panels respond to your position. Navigation links, keyboard controls and touch scrolling also work. Reduced-motion preferences turn off decorative movement and scroll interpolation.
+The introduction, daily game, leaderboard and creator page form four connected sections in a high-contrast night theme. Wheel input blends into continuous scrolling while a pinned gallery, abstract sculptures and panels respond to your position. Navigation links, keyboard controls and touch scrolling also work. Reduced-motion preferences turn off decorative movement and scroll interpolation.
 
 Arrange eight cards along a horizontal scale. Dragged cards follow your pointer while neighbouring cards shift into place; the board pans when you drag near its edges. Escape cancels a drag. You can also tap two cards to swap them, or focus a card and use the arrow keys. Narrow screens keep the same horizontal scale with sideways scrolling. Five accepted guesses end in a solve or a final reveal. The three sequential hints reveal the category, name the scale, and lock the end cards.
 
@@ -20,16 +20,20 @@ Arrange eight cards along a horizontal scale. Dragged cards follow your pointer 
 
 The score starts at 1,000, subtracts 20 per position of error on the final guess, 100 per additional guess, and 75 per hint, with a floor of zero. Every completed daily game appears once on that day's leaderboard, including unsolved completions. Players can choose a public nickname. Equal scores favour a solve and then the earlier completion. This version identifies guests by their browser cookie; it does not create player accounts.
 
+The creator page is available at `/creators` and from the public navigation. It lists Toby Wolfe and `feedback@spectrum.co.uk`, with a private feedback form for ideas, bugs and daily challenge comments. The form does not send email; it saves submissions to the studio inbox.
+
 ## Admin studio
 
 Click **this is it** in the bottom-left corner to open the login page. The requested admin credentials have been configured on this machine. The password is stored as a salted scrypt hash, never shipped in browser code. An authenticated server session is required for every dashboard and challenge request; sessions expire after eight hours, and logging out revokes the session.
 
 The studio shows starts, active games, completions, solves, failures, solve rate, average score, guess distribution, hint usage and recent finishers. Filter by UTC date; metrics refresh every 30 seconds.
 
+Use **Feedback** to read submissions, filter by status, and mark messages as read or resolved. New feedback is counted in the tab, and records survive server restarts. The studio retains normal document scrolling and does not load the public editorial styles or scroll animations.
+
 Use **Create a challenge** to enter a date, category, scale name, unit and eight cards. Each card needs a unique label and numeric value; display values and fun facts are optional. The answer is sorted automatically from lowest to highest. Saved challenges can be edited in **Challenge library** until play begins. A challenge is frozen when the first player loads it, protecting in-progress games. Dates roll over globally at 00:00 UTC. Days without a scheduled challenge use one of the three example puzzles.
 
 ## Local data
 
-The server atomically saves games, challenge schedules, leaderboard records and admin sessions in `.local/database.json`. Admin credentials are in `.local/admin.json`. Both are outside the public asset directory and excluded from Git. Keep the `.local` directory when restarting or moving this installation, and back it up to retain the data. Browser storage keeps only the current card order; the server owns accepted attempts, hint use, answers and scores.
+The server atomically saves games, challenge schedules, leaderboard records, feedback and admin sessions in `.local/database.json`. Admin credentials are in `.local/admin.json`. Both are outside the public asset directory and excluded from Git. Keep the `.local` directory when restarting or moving this installation, and back it up to retain the data. Browser storage keeps only the current card order; the server owns accepted attempts, hint use, answers and scores.
 
 Run one server process per data directory. Public hosting needs a persistent disk and HTTPS; set `COOKIE_SECURE=true` when serving over HTTPS. The app currently runs locally and has not been deployed. Example puzzle values are illustrative and should be checked and sourced before publication.

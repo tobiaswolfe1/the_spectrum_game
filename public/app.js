@@ -226,7 +226,7 @@ $('profile-form').onsubmit=async event=>{
 
 // Wheel deltas accumulate continuously: no gesture lock, discarded input or hard page jumps.
 const pages=$('pages'), sections=[...pages.querySelectorAll('.page')];
-const initialHash=location.hash;
+const initialHash=location.hash || (location.pathname==='/creators'?'#creators':'');
 let activeIndex=0, targetScroll=pages.scrollTop, currentScroll=pages.scrollTop, scrollAnimation=0, visualFrame=0, previousFrame=0, scrollDamping=105, layout=[];
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 function updateLayout(){
@@ -243,7 +243,7 @@ function animateScroll(time){
   currentScroll+=difference*(1-Math.exp(-dt/scrollDamping));pages.scrollTop=currentScroll;
   paintScroll();scrollAnimation=requestAnimationFrame(animateScroll);
 }
-function scrollToTarget(value,damping=105){
+function scrollToTarget(value,damping=155){
   targetScroll=clamp(value,0,Math.max(0,pages.scrollHeight-pages.clientHeight));scrollDamping=damping;
   if(reducedMotion.matches){stopScrollAnimation();pages.scrollTop=value;targetScroll=pages.scrollTop;paintScroll();return;}
   if(!scrollAnimation){currentScroll=pages.scrollTop;previousFrame=0;scrollAnimation=requestAnimationFrame(animateScroll);}
@@ -276,6 +276,8 @@ function paintScroll(){
     const arrival=reducedMotion.matches?0:clamp((layout[i].top-position)/height,0,1);
     const exit=reducedMotion.matches?0:clamp((position-layout[i].top)/Math.max(height,layout[i].height),0,1);
     section.style.setProperty('--arrival',arrival.toFixed(4));section.style.setProperty('--departure',exit.toFixed(4));
+    const scene=reducedMotion.matches?0:clamp((position-layout[i].top)/Math.max(1,layout[i].height-height),0,1);
+    section.style.setProperty('--scene',scene.toFixed(4));
   });
 }
 function queueVisuals(){if(!visualFrame)visualFrame=requestAnimationFrame(()=>{visualFrame=0;paintScroll()});}
@@ -299,3 +301,10 @@ updateLayout();setActive(0);
   const index=sections.findIndex(section=>'#'+section.id===initialHash);if(index>=0)goTo(index);
 })();
 setInterval(()=>{if(activeIndex===2&&!document.hidden)loadLeaderboard()},30000);
+
+$('feedback-form').onsubmit=async event=>{
+  event.preventDefault();const button=$('send-feedback');button.disabled=true;button.textContent='Sending…';status('feedback-message','');
+  try{await api('feedback',{name:$('feedback-name').value,topic:$('feedback-topic').value,message:$('feedback-text').value});$('feedback-form').reset();status('feedback-message','Thank you. Your feedback is in Toby’s private inbox.');}
+  catch(error){status('feedback-message',error.message,true);}
+  finally{button.disabled=false;button.textContent='Send feedback';}
+};

@@ -5,9 +5,9 @@ async function api(endpoint,data){const response=await fetch('/api/admin/'+endpo
 function message(id,text,error=false){$(id).textContent=text;$(id).classList.toggle('error',error)}
 function showLogin(){ $('login-section').hidden=false;$('studio').hidden=true;$('logout').hidden=true; }
 function showStudio(){ $('login-section').hidden=true;$('studio').hidden=false;$('logout').hidden=false; }
-const tabNames=['overview','challenges','editor'];
-function selectTab(name,focus=false){activeTab=name;for(const tab of tabNames){const selected=tab===name;$(tab+'-tab').setAttribute('aria-selected',String(selected));$(tab+'-tab').tabIndex=selected?0:-1;$(tab+'-panel').hidden=!selected}if(focus)$(name+'-tab').focus();}
-for(const name of tabNames){$(name+'-tab').onclick=()=>selectTab(name);$(name+'-tab').onkeydown=event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();let index=tabNames.indexOf(name);index=event.key==='Home'?0:event.key==='End'?2:(index+(event.key==='ArrowRight'?1:2))%3;selectTab(tabNames[index],true)}}}
+const tabNames=['overview','challenges','editor','feedback'];
+function selectTab(name,focus=false){activeTab=name;for(const tab of tabNames){const selected=tab===name;$(tab+'-tab').setAttribute('aria-selected',String(selected));$(tab+'-tab').tabIndex=selected?0:-1;$(tab+'-panel').hidden=!selected}if(focus)$(name+'-tab').focus();if(name==='feedback')loadFeedback();}
+for(const name of tabNames){$(name+'-tab').onclick=()=>selectTab(name);$(name+'-tab').onkeydown=event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();let index=tabNames.indexOf(name);index=event.key==='Home'?0:event.key==='End'?tabNames.length-1:(index+(event.key==='ArrowRight'?1:tabNames.length-1))%tabNames.length;selectTab(tabNames[index],true)}}}
 function render(){
  const metrics=dashboard.metrics;
  $('studio-description').textContent=`${dashboard.puzzle.axis} · ${dashboard.date} · Updates every 30 seconds.`;
@@ -27,7 +27,7 @@ function render(){
 }
 async function loadDashboard(initial=false){
  if(loading)return;loading=true;$('refresh-stats').disabled=true;
- try{const date=initial?'':$('stats-date').value;dashboard=await api('dashboard'+(date?'?date='+encodeURIComponent(date):''));showStudio();render();message('studio-message','');if(initial)resetEditor();return true}
+ try{const date=initial?'':$('stats-date').value;dashboard=await api('dashboard'+(date?'?date='+encodeURIComponent(date):''));showStudio();render();message('studio-message','');if(initial){resetEditor();await loadFeedback(true)}return true}
  catch(error){if(error.status===401){showLogin();if(!initial)message('login-message','Your session expired. Please sign in again.')}else message(initial?'login-message':'studio-message',error.message,true);return false}
  finally{loading=false;$('refresh-stats').disabled=false}
 }
@@ -50,4 +50,15 @@ $('challenge-form').onsubmit=async event=>{
  catch(error){if(error.status===401)showLogin();message('editor-message',error.message,true)}finally{$('save-challenge').disabled=false}
 };
 loadDashboard(true);
-setInterval(()=>{if(!$('studio').hidden&&activeTab!=='editor'&&!document.hidden)loadDashboard()},30000);
+setInterval(()=>{if(!$('studio').hidden&&activeTab!=='editor'&&!document.hidden){loadDashboard();loadFeedback(activeTab!=='feedback')}},30000);
+
+let inbox=[];
+function renderFeedback(){
+ const filter=$('feedback-filter').value,entries=inbox.filter(entry=>filter==='all'||entry.status===filter);
+ $('feedback-entries').innerHTML=entries.length?entries.map(entry=>`<article class="dashboard-card inbox-entry"><div class="inbox-entry-heading"><div><span class="source-tag">${escapeText(entry.topic.toUpperCase())}</span><h3>${escapeText(entry.name)}</h3><p class="dashboard-note">${escapeText(new Date(entry.createdAt).toLocaleString('en-GB',{timeZone:'UTC'}))} UTC · Daily ${escapeText(entry.date)}</p></div><span class="result-chip ${entry.status==='new'?'':'failed'}">${escapeText(entry.status)}</span></div><p class="inbox-body">${escapeText(entry.message)}</p><div class="inbox-actions">${['read','resolved','new'].filter(state=>state!==entry.status).map(state=>`<button class="button small-button" data-feedback-id="${entry.id}" data-feedback-status="${state}">${state==='new'?'Mark as new':state==='read'?'Mark as read':'Mark as resolved'}</button>`).join('')}</div></article>`).join(''):'<div class="dashboard-card admin-empty">No feedback here yet.</div>';
+ for(const button of document.querySelectorAll('[data-feedback-id]'))button.onclick=async()=>{button.disabled=true;try{await api('feedback/status',{id:button.dataset.feedbackId,status:button.dataset.feedbackStatus});await loadFeedback()}catch(error){if(error.status===401)showLogin();message('inbox-message',error.message,true)}finally{button.disabled=false}};
+}
+async function loadFeedback(badgeOnly=false){
+ try{const result=await api('feedback');inbox=result.entries;$('feedback-unread').textContent=result.unread?'('+result.unread+' new)':'';if(!badgeOnly){renderFeedback();message('inbox-message','')}}catch(error){if(error.status===401)showLogin();else message('inbox-message',error.message,true)}
+}
+$('feedback-filter').onchange=renderFeedback;$('refresh-feedback').onclick=()=>loadFeedback();

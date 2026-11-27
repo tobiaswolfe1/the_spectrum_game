@@ -2,3 +2,7 @@
 .dashboard-grid>*{min-width:0}.admin-table-scroll{max-width:100%}
 @media(max-width:800px){.dashboard-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:420px){.admin-header .back-link{display:none}.admin-header .wordmark{font-size:18px}.admin-header-actions{flex-shrink:0}}
+
+/* Feedback inbox: standard studio panels, without public scroll effects. */
+.inbox-toolbar{display:flex;gap:16px;align-items:center;margin:20px 0;font-size:14px}.inbox-toolbar select{background:#121925;color:#eef3fc;border:1px solid #5a6982;border-radius:4px;padding:10px 32px 10px 12px}.inbox-toolbar a{margin-left:auto}.inbox-entry{margin-bottom:18px}.inbox-entry-heading{display:flex;align-items:start;justify-content:space-between;gap:20px}.inbox-entry-heading h3{margin:10px 0 0}.inbox-entry-heading .dashboard-note{font-size:12px}.inbox-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.7;margin:24px 0;color:#eef3fc}.inbox-actions{display:flex;gap:10px;flex-wrap:wrap}.studio-tabs{overflow-x:auto}.studio-tabs>button{white-space:nowrap}.inbox-entry .result-chip{text-transform:capitalize}
+@media(max-width:600px){.inbox-toolbar{flex-wrap:wrap}.inbox-toolbar a{margin-left:0;width:100%}.inbox-entry-heading{gap:10px}.inbox-actions .button{font-size:12px}}
