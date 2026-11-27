@@ -16,6 +16,10 @@ The introduction, daily game, leaderboard and creator page form one continuous d
 
 The header centres the logo between the navigation groups. Use the **Dark mode** switch at the top to choose a high-contrast light or dark palette. The choice is remembered in this browser and applied before the page paints. Public panels and card details assemble as they enter view; focused forms keep their position. The studio retains its separate appearance.
 
+The chapter transitions open eight nested boxes in sequence: their lids lift, the boxes spread into depth, and the layers settle into a grid or two-column composition. Scroll backwards to fold them together again. Content panels emerge from stacked frames. These effects use scroll position rather than looping timers and are removed with reduced motion.
+
+Public sections also bank and roll as sheets while scrolling, with full turns for the decorative box clusters and independent rotations for artwork, badges and symbols. The header stays anchored. A section holds its current pose while a card is dragged or a field is focused, keeping the controls steady during use. Reduced motion removes the sheet rolls and decorative rotations.
+
 Arrange eight cards along a horizontal scale. Dragged cards follow your pointer while neighbouring cards shift into place; the board pans when you drag near its edges. Escape cancels a drag. You can also tap two cards to swap them, or focus a card and use the arrow keys. Narrow screens keep the same horizontal scale with sideways scrolling. Five accepted guesses end in a solve or a final reveal. The three sequential hints reveal the category, name the scale, and lock the end cards.
 
 27 November 2026 is Daily #1. The number increases by one at each UTC midnight; existing progress is retained.

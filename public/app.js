@@ -228,15 +228,27 @@ $('profile-form').onsubmit=async event=>{
 const pages=$('pages'), scrollRoot=document.scrollingElement, sections=[...pages.querySelectorAll('.page')];
 const motionScenes=[...pages.querySelectorAll('.page, .scroll-passage')];
 const assemblyTargets=[
-  ['.daily-page .section-heading',-65,50,-1],['.attempt-card',-75,65,-3],['.hint-card',70,85,2],
-  ['.guess-history',0,40,0],['.leaderboard-page .section-heading',60,55,1],['.leader-panel',-90,75,-2],
-  ['.profile-card',90,95,3],['.scoring-note',45,65,0],['.creator-heading',-55,65,-1],
-  ['.creator-profile',-75,70,-2],['.feedback-panel',70,90,2]
+  ['.daily-page .section-heading',-160,115,-5],['.attempt-card',-210,160,-11],['.hint-card',200,200,9],
+  ['.guess-history',0,100,0],['.leaderboard-page .section-heading',170,140,5],['.leader-panel',-230,185,-8],
+  ['.profile-card',220,220,11],['.scoring-note',130,150,5],['.creator-heading',-150,160,-5],
+  ['.creator-profile',-210,180,-9],['.feedback-panel',210,220,8]
 ].map(([selector,x,y,angle])=>{
   const element=pages.querySelector(selector);element.dataset.assemble='';
   element.style.setProperty('--scatter-x',x+'px');element.style.setProperty('--scatter-y',y+'px');element.style.setProperty('--scatter-angle',angle+'deg');
+  if(element.matches('.attempt-card,.hint-card,.leader-panel,.profile-card,.feedback-panel')){
+    const shell=document.createElement('div');shell.className='assembly-shell';shell.setAttribute('aria-hidden','true');
+    shell.innerHTML='<i></i><i></i><i></i>';element.prepend(shell);
+  }
   return {element,top:0};
 });
+const vaultScenes=motionScenes.map((element,index)=>({element,index,boxes:[...element.querySelectorAll('.portal-box')]})).filter(scene=>scene.boxes.length);
+const rollingSurfaces=motionScenes.map(element=>{
+  const surface=element.querySelector(':scope > .page-inner, :scope > .hero-stage, :scope > .passage-stage');
+  surface.classList.add('scene-plane');
+  return {surface,top:0,height:0,width:0,chapter:element.classList.contains('scroll-passage'),intro:element.id==='intro',amount:element.id==='daily'?2.2:element.id==='creators'?2.7:3.5};
+});
+const easeAssembly=value=>value*value*(3-2*value);
+const mix=(from,to,amount)=>from+(to-from)*amount;
 const gameFrame=pages.querySelector('.game-board');
 const headerHeight=()=>document.querySelector('.site-header').offsetHeight;
 const stageHeight=()=>window.innerHeight-headerHeight()-document.querySelector('.site-footer').offsetHeight;
@@ -248,6 +260,7 @@ function updateLayout(){
   layout=sections.map(measure);motionLayout=motionScenes.map(measure);
   const naturalTop=element=>{let top=0;for(let node=element;node;node=node.offsetParent)top+=node.offsetTop;return top-headerHeight()};
   assemblyTargets.forEach(target=>{target.top=naturalTop(target.element)});gameFrame.dataset.naturalTop=naturalTop(gameFrame);
+  rollingSurfaces.forEach(plane=>{plane.top=naturalTop(plane.surface);plane.height=plane.surface.offsetHeight;plane.width=plane.surface.offsetWidth});
   targetScroll=clamp(targetScroll,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));
   queueVisuals();
 }
@@ -288,6 +301,7 @@ function paintScroll(){
   layout.forEach((section,i)=>{if(section.top<=position+height*.32)index=i;});setActive(index);
   const journey=reducedMotion.matches?0:clamp(position/max,0,1);
   document.documentElement.style.setProperty('--journey',journey.toFixed(4));
+  document.documentElement.style.setProperty('--camera-bank',(reducedMotion.matches?0:Math.sin(journey*Math.PI*4)*2.5).toFixed(3)+'deg');
   assemblyTargets.forEach(({element,top})=>{
     // Focused forms keep their position while the rest of the page continues to assemble.
     if(element.contains(document.activeElement)&&!reducedMotion.matches)return;
@@ -307,9 +321,53 @@ function paintScroll(){
     section.style.setProperty('--scene',scene.toFixed(4));
     const flow=reducedMotion.matches ? .5 : clamp((position-geometry.top+height)/(geometry.height+height),0,1);
     section.style.setProperty('--flow',flow.toFixed(4));
+    const plane=rollingSurfaces[i],focused=document.activeElement;
+    const holding=(pointerDrag&&plane.surface.contains(pointerDrag.card))||
+      (focused?.matches('input,textarea,select,[contenteditable="true"],#board .card')&&plane.surface.contains(focused));
+    if(!holding||reducedMotion.matches){
+      const phase=plane.intro||plane.chapter?scene:flow;
+      const wave=reducedMotion.matches?0:Math.sin(phase*Math.PI*2);
+      const direction=i%2?-1:1,amount=plane.chapter?8:plane.intro?5.5:plane.amount;
+      const angle=Math.abs(wave*amount)*(window.innerWidth<=600 ? .7 : 1)*Math.PI/180;
+      const fit=Math.min(plane.width/Math.max(1,plane.width*Math.cos(angle)+plane.height*Math.sin(angle)),plane.height/Math.max(1,plane.height*Math.cos(angle)+plane.width*Math.sin(angle)));
+      plane.surface.style.setProperty('--sheet-scale',(plane.chapter?clamp(fit-Math.abs(wave)*.025,.7,1):1).toFixed(4));
+      plane.surface.style.setProperty('--sheet-roll',(wave*amount*direction).toFixed(3)+'deg');
+      plane.surface.style.setProperty('--sheet-pitch',(wave*(plane.chapter?5:2.2)).toFixed(3)+'deg');
+      plane.surface.style.setProperty('--sheet-yaw',(wave*(plane.chapter?-7:-2.5)*direction).toFixed(3)+'deg');
+      plane.surface.style.setProperty('--sheet-shift',(wave*(plane.chapter?25:plane.intro?20:9)*direction).toFixed(2)+'px');
+      plane.surface.style.setProperty('--sheet-lift',(wave*(plane.chapter?0:6)).toFixed(2)+'px');
+      plane.surface.style.setProperty('--sheet-edge',Math.abs(wave).toFixed(4));
+      plane.surface.style.setProperty('--sheet-pivot',plane.intro||plane.chapter?'50%':clamp(position-plane.top+height*.5,0,plane.height).toFixed(2)+'px');
+    }
+    section.style.setProperty('--accent-turn',(reducedMotion.matches?0:Math.sin(flow*Math.PI*2)*9).toFixed(3)+'deg');
     section.querySelectorAll('[data-scroll-word]').forEach((word,index)=>{
       const reveal=reducedMotion.matches?1:clamp((scene-index*.1)*4.5,0,1);
       word.style.setProperty('--reveal',reveal.toFixed(4));
+    });
+  });
+  vaultScenes.forEach(({element,index,boxes})=>{
+    const geometry=motionLayout[index];
+    if(reducedMotion.matches||geometry.top-position>height*1.2||position-geometry.top>geometry.height+height*.2)return;
+    const progress=clamp((position-geometry.top)/Math.max(1,geometry.height-height),0,1);
+    const settling=easeAssembly(clamp((progress-.66)/.34,0,1));
+    const directions=[[-1,-.65],[1,-.7],[-.85,.7],[.9,.75],[0,-1],[0,1],[-1.15,0],[1.15,0]];
+    boxes.forEach((box,i)=>{
+      const release=easeAssembly(clamp((progress-.045-i*.027)/.38,0,1));
+      const [dx,dy]=directions[i],gridX=(i%4-1.5)*.27,gridY=(i<4?-.18:.18);
+      const curiosity=element.classList.contains('passage-curiosity');
+      const destinationX=curiosity?(i%2?1:-1)*.3:gridX;
+      const destinationY=curiosity?(Math.floor(i/2)-1.5)*.22:gridY;
+      const properties={
+        '--box-x':mix(dx*.67*release,destinationX,settling).toFixed(4),
+        '--box-y':mix(dy*.6*release,destinationY,settling).toFixed(4),
+        '--box-z':mix(i*10+release*(100+i*14),0,settling).toFixed(2)+'px',
+        '--box-scale':mix(mix(1-i*.105,.37,release),curiosity ? .19 : .23,settling).toFixed(4),
+        '--box-rx':mix(release*(i%2?22:-24),0,settling).toFixed(2)+'deg',
+        '--box-ry':mix(release*(i%2?-32:30),0,settling).toFixed(2)+'deg',
+        '--box-rz':mix(release*(i%2?19:-17),0,settling).toFixed(2)+'deg',
+        '--box-open':(release*(1-settling)).toFixed(4)
+      };
+      for(const [property,value] of Object.entries(properties))box.style.setProperty(property,value);
     });
   });
 }
