@@ -225,39 +225,42 @@ $('profile-form').onsubmit=async event=>{
 };
 
 // Wheel deltas accumulate continuously: no gesture lock, discarded input or hard page jumps.
-const pages=$('pages'), sections=[...pages.querySelectorAll('.page')];
+const pages=$('pages'), scrollRoot=document.scrollingElement, sections=[...pages.querySelectorAll('.page')];
+const motionScenes=[...pages.querySelectorAll('.page, .scroll-passage')];
+const headerHeight=()=>document.querySelector('.site-header').offsetHeight;
+const stageHeight=()=>window.innerHeight-headerHeight()-document.querySelector('.site-footer').offsetHeight;
 const initialHash=location.hash || (location.pathname==='/creators'?'#creators':'');
-let activeIndex=0, targetScroll=pages.scrollTop, currentScroll=pages.scrollTop, scrollAnimation=0, visualFrame=0, previousFrame=0, scrollDamping=105, layout=[];
+let activeIndex=0, targetScroll=scrollRoot.scrollTop, currentScroll=scrollRoot.scrollTop, scrollAnimation=0, visualFrame=0, previousFrame=0, scrollDamping=155, layout=[], motionLayout=[];
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 function updateLayout(){
-  const viewport=pages.getBoundingClientRect();
-  layout=sections.map(section=>({top:section.getBoundingClientRect().top-viewport.top+pages.scrollTop,height:section.offsetHeight}));
-  targetScroll=clamp(targetScroll,0,Math.max(0,pages.scrollHeight-pages.clientHeight));
+  const measure=section=>({top:section.getBoundingClientRect().top+scrollRoot.scrollTop-headerHeight(),height:section.offsetHeight});
+  layout=sections.map(measure);motionLayout=motionScenes.map(measure);
+  targetScroll=clamp(targetScroll,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));
   queueVisuals();
 }
-function stopScrollAnimation(){cancelAnimationFrame(scrollAnimation);scrollAnimation=0;previousFrame=0;targetScroll=currentScroll=pages.scrollTop;}
+function stopScrollAnimation(){cancelAnimationFrame(scrollAnimation);scrollAnimation=0;previousFrame=0;targetScroll=currentScroll=scrollRoot.scrollTop;}
 function animateScroll(time){
   const dt=previousFrame?Math.min(40,time-previousFrame):16;previousFrame=time;
   const difference=targetScroll-currentScroll;
-  if(Math.abs(difference)<.4){pages.scrollTop=targetScroll;scrollAnimation=0;previousFrame=0;paintScroll();return;}
-  currentScroll+=difference*(1-Math.exp(-dt/scrollDamping));pages.scrollTop=currentScroll;
+  if(Math.abs(difference)<.4){scrollRoot.scrollTop=targetScroll;scrollAnimation=0;previousFrame=0;paintScroll();return;}
+  currentScroll+=difference*(1-Math.exp(-dt/scrollDamping));scrollRoot.scrollTop=currentScroll;
   paintScroll();scrollAnimation=requestAnimationFrame(animateScroll);
 }
 function scrollToTarget(value,damping=155){
-  targetScroll=clamp(value,0,Math.max(0,pages.scrollHeight-pages.clientHeight));scrollDamping=damping;
-  if(reducedMotion.matches){stopScrollAnimation();pages.scrollTop=value;targetScroll=pages.scrollTop;paintScroll();return;}
-  if(!scrollAnimation){currentScroll=pages.scrollTop;previousFrame=0;scrollAnimation=requestAnimationFrame(animateScroll);}
+  targetScroll=clamp(value,0,Math.max(0,scrollRoot.scrollHeight-scrollRoot.clientHeight));scrollDamping=damping;
+  if(reducedMotion.matches){stopScrollAnimation();scrollRoot.scrollTop=value;targetScroll=scrollRoot.scrollTop;paintScroll();return;}
+  if(!scrollAnimation){currentScroll=scrollRoot.scrollTop;previousFrame=0;scrollAnimation=requestAnimationFrame(animateScroll);}
 }
 function goTo(index){if(index<0||index>=sections.length)return;updateLayout();scrollToTarget(layout[index].top,145);}
 function scrollableChild(target,delta){for(let el=target;el&&el!==pages;el=el.parentElement)if(el.scrollHeight>el.clientHeight+2&&['auto','scroll'].includes(getComputedStyle(el).overflowY)&&((delta>0&&el.scrollTop+el.clientHeight<el.scrollHeight-2)||(delta<0&&el.scrollTop>2)))return true;return false;}
-pages.addEventListener('wheel',event=>{
+document.addEventListener('wheel',event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||Math.abs(event.deltaX)>Math.abs(event.deltaY)||document.querySelector('dialog[open]'))return;
   if(pointerDrag?.started){event.preventDefault();return;}
   if(scrollableChild(event.target,event.deltaY))return;
   if(reducedMotion.matches)return;
   event.preventDefault();
-  const multiplier=event.deltaMode===1?32:event.deltaMode===2?pages.clientHeight:1;
-  scrollToTarget((scrollAnimation?targetScroll:pages.scrollTop)+event.deltaY*multiplier*1.15);
+  const multiplier=event.deltaMode===1?32:event.deltaMode===2?stageHeight():1;
+  scrollToTarget((scrollAnimation?targetScroll:scrollRoot.scrollTop)+event.deltaY*multiplier*1.15);
 },{passive:false});
 function setActive(index){
   if(index===activeIndex&&sections[index].classList.contains('entered'))return;
@@ -267,28 +270,35 @@ function setActive(index){
 }
 function paintScroll(){
   if(!layout.length)return;
-  const position=pages.scrollTop,height=pages.clientHeight,max=Math.max(1,pages.scrollHeight-height);
+  const position=scrollRoot.scrollTop,height=stageHeight(),max=Math.max(1,scrollRoot.scrollHeight-scrollRoot.clientHeight);
   let index=0;
   layout.forEach((section,i)=>{if(section.top<=position+height*.32)index=i;});setActive(index);
   const journey=reducedMotion.matches?0:clamp(position/max,0,1);
   document.documentElement.style.setProperty('--journey',journey.toFixed(4));
-  sections.forEach((section,i)=>{
-    const arrival=reducedMotion.matches?0:clamp((layout[i].top-position)/height,0,1);
-    const exit=reducedMotion.matches?0:clamp((position-layout[i].top)/Math.max(height,layout[i].height),0,1);
+  motionScenes.forEach((section,i)=>{
+    const geometry=motionLayout[i];
+    const arrival=reducedMotion.matches?0:clamp((geometry.top-position)/height,0,1);
+    const exit=reducedMotion.matches?0:clamp((position-geometry.top)/Math.max(height,geometry.height),0,1);
     section.style.setProperty('--arrival',arrival.toFixed(4));section.style.setProperty('--departure',exit.toFixed(4));
-    const scene=reducedMotion.matches?0:clamp((position-layout[i].top)/Math.max(1,layout[i].height-height),0,1);
+    const scene=reducedMotion.matches?0:clamp((position-geometry.top)/Math.max(1,geometry.height-height),0,1);
     section.style.setProperty('--scene',scene.toFixed(4));
+    const flow=reducedMotion.matches?.5:clamp((position-geometry.top+height)/(geometry.height+height),0,1);
+    section.style.setProperty('--flow',flow.toFixed(4));
+    section.querySelectorAll('[data-scroll-word]').forEach((word,index)=>{
+      const reveal=reducedMotion.matches?1:clamp((scene-index*.1)*4.5,0,1);
+      word.style.setProperty('--reveal',reveal.toFixed(4));
+    });
   });
 }
 function queueVisuals(){if(!visualFrame)visualFrame=requestAnimationFrame(()=>{visualFrame=0;paintScroll()});}
-pages.addEventListener('scroll',()=>{if(!scrollAnimation)targetScroll=currentScroll=pages.scrollTop;queueVisuals()},{passive:true});
-pages.addEventListener('pointerdown',stopScrollAnimation,{passive:true});
-pages.addEventListener('touchstart',stopScrollAnimation,{passive:true});
-pages.addEventListener('keydown',event=>{if(['PageDown','PageUp','Home','End',' ','ArrowDown','ArrowUp'].includes(event.key))stopScrollAnimation()});
+window.addEventListener('scroll',()=>{if(!scrollAnimation)targetScroll=currentScroll=scrollRoot.scrollTop;queueVisuals()},{passive:true});
+document.addEventListener('pointerdown',stopScrollAnimation,{passive:true});
+document.addEventListener('touchstart',stopScrollAnimation,{passive:true});
+document.addEventListener('keydown',event=>{if(['PageDown','PageUp','Home','End',' ','ArrowDown','ArrowUp'].includes(event.key))stopScrollAnimation()});
 document.addEventListener('click',event=>{const link=event.target.closest('a[href^="#"]');if(!link)return;const index=sections.findIndex(section=>'#'+section.id===link.getAttribute('href'));if(index>=0){event.preventDefault();goTo(index);history.replaceState(null,'','#'+sections[index].id);}});
 window.addEventListener('resize',()=>{stopScrollAnimation();updateLayout()});
 reducedMotion.addEventListener('change',()=>{stopScrollAnimation();paintScroll()});
-const sectionObserver=new ResizeObserver(updateLayout);sections.forEach(section=>sectionObserver.observe(section));
+const sectionObserver=new ResizeObserver(updateLayout);motionScenes.forEach(section=>sectionObserver.observe(section));
 updateLayout();setActive(0);
 (async()=>{
   try {
