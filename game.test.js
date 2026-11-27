@@ -1,0 +1,4 @@
+const test = require('node:test'); const assert = require('node:assert/strict'); const {feedback,score}=require('./server'); const puzzles=require('./puzzles');
+test('feedback distinguishes exact, one away and further away',()=>{assert.deepEqual(feedback(['b','a','d','c'],['a','b','c','d']),['near','near','near','near']);assert.deepEqual(feedback(['a','d','c','b'],['a','b','c','d']),['exact','far','exact','far']);});
+test('score rewards precision and penalizes attempts and hints',()=>{const answer=['a','b','c','d'];assert.equal(score(answer,answer,1,0),1000);assert.ok(score(['b','a','c','d'],answer,1,0)<1000);assert.equal(score(answer,answer,2,1),825);});
+test('example puzzles have eight uniquely ranked items',()=>{for(const p of puzzles){assert.equal(p.items.length,8);assert.equal(new Set(p.items.map(i=>i.id)).size,8);assert.equal(new Set(p.items.map(i=>i.value)).size,8);assert.deepEqual(p.items.map(i=>i.value),p.items.map(i=>i.value).sort((a,b)=>a-b));}});

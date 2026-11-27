@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a capability or improvement.
+title: "[Feature]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: Before submitting, search existing issues for the same idea.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Who has this problem, and what are they trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the outcome you would like. A specific implementation is optional.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Success criteria
+      description: How could someone tell this request is complete?
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and additional context
+      description: Mention alternatives considered, examples, or related issues.
+    validations:
+      required: false

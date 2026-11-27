@@ -1,0 +1,38 @@
+name: Task
+description: Track a specific piece of work that is not a bug report or feature proposal.
+title: "[Task]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: Before submitting, search existing issues for overlapping work.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: State what needs to be accomplished and why.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and checklist
+      description: Break the work into reviewable steps, if useful.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: false
+  - type: textarea
+    id: completion
+    attributes:
+      label: Definition of done
+      description: List the checks or observable results that will confirm completion.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and related issues
+      description: Link blockers, related work, or useful references.
+    validations:
+      required: false
